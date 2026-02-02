@@ -26,6 +26,8 @@ pub enum Command {
     ChangeFont(FontSettings),
     AddBindings(Vec<(Binding<InputKind>, BindingAction)>),
     ProxyToBackend(backend::Command),
+    /// Write raw bytes to the terminal's stdin (PTY)
+    Write(Vec<u8>),
 }
 
 pub struct Terminal {
@@ -89,6 +91,9 @@ impl Terminal {
             },
             Command::ProxyToBackend(cmd) => {
                 action = self.backend.handle(cmd);
+            },
+            Command::Write(bytes) => {
+                action = self.backend.handle(backend::Command::Write(bytes));
             },
         };
 
