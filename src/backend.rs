@@ -212,8 +212,11 @@ impl Backend {
                 };
             },
             Command::Write(input) => {
+                let was_at_bottom = term.grid().display_offset() == 0;
                 self.write(input);
-                term.scroll_display(Scroll::Bottom);
+                if was_at_bottom {
+                    term.scroll_display(Scroll::Bottom);
+                }
             },
             Command::Scroll(delta) => {
                 self.scroll(&mut term, delta);
