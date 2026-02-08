@@ -4,7 +4,7 @@ use crate::bindings::{Binding, BindingAction, BindingsLayout, InputKind};
 use crate::font::TermFont;
 use crate::settings::{FontSettings, Settings, ThemeSettings};
 use crate::theme::{ColorPalette, Theme};
-use crate::AlacrittyEvent;
+use crate::{AlacrittyEvent, TermMode};
 use iced::futures::stream::BoxStream;
 use iced::futures::{SinkExt, StreamExt};
 use iced::widget::canvas::Cache;
@@ -99,6 +99,31 @@ impl Terminal {
 
         self.sync_and_redraw();
         action
+    }
+
+    /// Get the selected text content (if any selection exists)
+    pub fn selectable_content(&self) -> String {
+        self.backend.selectable_content()
+    }
+
+    /// Check if there is currently a text selection
+    pub fn has_selection(&self) -> bool {
+        self.backend.renderable_content().selectable_range.is_some()
+    }
+
+    /// Get the current display offset (number of lines scrolled back from bottom)
+    pub fn display_offset(&self) -> usize {
+        self.backend.display_offset()
+    }
+
+    /// Get the total number of lines in scrollback history
+    pub fn history_size(&self) -> usize {
+        self.backend.history_size()
+    }
+
+    /// Get the current terminal mode flags
+    pub fn terminal_mode(&self) -> TermMode {
+        self.backend.terminal_mode()
     }
 
     fn sync_and_redraw(&mut self) {

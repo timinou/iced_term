@@ -152,7 +152,10 @@ impl Backend {
             ..tty::Options::default()
         };
 
-        let config = term::Config::default();
+        let config = term::Config {
+            scrolling_history: settings.scrollback_lines,
+            ..term::Config::default()
+        };
         let terminal_size = TerminalSize::default();
         let pty = tty::new(&pty_config, terminal_size.into(), id)?;
 
@@ -512,6 +515,21 @@ impl Backend {
 
     pub fn renderable_content(&self) -> &RenderableContent {
         &self.last_content
+    }
+
+    /// Get the current display offset (number of lines scrolled back)
+    pub fn display_offset(&self) -> usize {
+        self.last_content.grid.display_offset()
+    }
+
+    /// Get the total number of lines in the scrollback history
+    pub fn history_size(&self) -> usize {
+        self.last_content.grid.history_size()
+    }
+
+    /// Get the current terminal mode flags
+    pub fn terminal_mode(&self) -> TermMode {
+        self.last_content.terminal_mode
     }
 
     /// Based on alacritty/src/display/hint.rs > regex_match_at

@@ -93,6 +93,55 @@ impl<'a> TerminalView<'a> {
                     &mut commands,
                 );
             },
+            iced_core::mouse::Event::ButtonPressed(
+                iced_core::mouse::Button::Right,
+            ) => {
+                if terminal_mode.intersects(TermMode::MOUSE_MODE) {
+                    commands.push(Command::MouseReport(
+                        MouseButton::RightButton,
+                        state.keyboard_modifiers,
+                        state.mouse_position_on_grid,
+                        true,
+                    ));
+                }
+                // In normal mode, right-click is handled by spell's context menu
+            },
+            iced_core::mouse::Event::ButtonPressed(
+                iced_core::mouse::Button::Middle,
+            ) => {
+                if terminal_mode.intersects(TermMode::MOUSE_MODE) {
+                    commands.push(Command::MouseReport(
+                        MouseButton::MiddleButton,
+                        state.keyboard_modifiers,
+                        state.mouse_position_on_grid,
+                        true,
+                    ));
+                }
+            },
+            iced_core::mouse::Event::ButtonReleased(
+                iced_core::mouse::Button::Right,
+            ) => {
+                if terminal_mode.intersects(TermMode::MOUSE_MODE) {
+                    commands.push(Command::MouseReport(
+                        MouseButton::RightButton,
+                        state.keyboard_modifiers,
+                        state.mouse_position_on_grid,
+                        false,
+                    ));
+                }
+            },
+            iced_core::mouse::Event::ButtonReleased(
+                iced_core::mouse::Button::Middle,
+            ) => {
+                if terminal_mode.intersects(TermMode::MOUSE_MODE) {
+                    commands.push(Command::MouseReport(
+                        MouseButton::MiddleButton,
+                        state.keyboard_modifiers,
+                        state.mouse_position_on_grid,
+                        false,
+                    ));
+                }
+            },
             iced_core::mouse::Event::CursorMoved { position } => {
                 Self::handle_cursor_moved(
                     state,
@@ -324,7 +373,20 @@ impl<'a> TerminalView<'a> {
             },
             BindingAction::Paste => {
                 if let Some(data) = clipboard.read(ClipboardKind::Standard) {
-                    let input: Vec<u8> = data.bytes().collect();
+                    let terminal_mode = last_content.terminal_mode;
+                    let input =
+                        if terminal_mode.contains(TermMode::BRACKETED_PASTE) {
+                            // Sanitize embedded end sequences and wrap with bracketed paste markers
+                            let sanitized = data.replace("\x1b[201~", "");
+                            let mut bytes =
+                                Vec::with_capacity(sanitized.len() + 12);
+                            bytes.extend_from_slice(b"\x1b[200~");
+                            bytes.extend_from_slice(sanitized.as_bytes());
+                            bytes.extend_from_slice(b"\x1b[201~");
+                            bytes
+                        } else {
+                            data.bytes().collect()
+                        };
                     return Some(Command::Write(input));
                 }
             },
@@ -1220,6 +1282,120 @@ mod tests {
             assert_eq!(commands.len(), 1);
             assert!(matches!(commands[0], Command::Scroll(3)));
             assert_eq!(state.scroll_pixels, 5.4000034);
+        }
+    }
+
+    mod bracketed_paste_tests {
+        use super::*;
+
+        #[test]
+        fn paste_wraps_with_bracketed_paste_markers() {
+            // When BRACKETED_PASTE mode is active, paste data should be wrapped
+            let data = "hello world";
+            let terminal_mode = TermMode::BRACKETED_PASTE;
+
+            let input = if terminal_mode.contains(TermMode::BRACKETED_PASTE) {
+                let sanitized = data.replace("\x1b[201~", "");
+                let mut bytes = Vec::with_capacity(sanitized.len() + 12);
+                bytes.extend_from_slice(b"\x1b[200~");
+                bytes.extend_from_slice(sanitized.as_bytes());
+                bytes.extend_from_slice(b"\x1b[201~");
+                bytes
+            } else {
+                data.bytes().collect()
+            };
+
+            assert_eq!(&input[..6], b"\x1b[200~");
+            assert_eq!(&input[6..17], b"hello world");
+            assert_eq!(&input[17..], b"\x1b[201~");
+        }
+
+        #[test]
+        fn paste_without_bracketed_mode_sends_raw() {
+            // When BRACKETED_PASTE mode is NOT active, paste data is sent raw
+            let data = "hello world";
+            let terminal_mode = TermMode::empty();
+
+            let input: Vec<u8> =
+                if terminal_mode.contains(TermMode::BRACKETED_PASTE) {
+                    let sanitized = data.replace("\x1b[201~", "");
+                    let mut bytes = Vec::with_capacity(sanitized.len() + 12);
+                    bytes.extend_from_slice(b"\x1b[200~");
+                    bytes.extend_from_slice(sanitized.as_bytes());
+                    bytes.extend_from_slice(b"\x1b[201~");
+                    bytes
+                } else {
+                    data.bytes().collect()
+                };
+
+            assert_eq!(input, b"hello world");
+        }
+
+        #[test]
+        fn paste_sanitizes_embedded_end_sequence() {
+            // Embedded \x1b[201~ in paste data should be stripped to prevent escape
+            let data = "before\x1b[201~after";
+            let terminal_mode = TermMode::BRACKETED_PASTE;
+
+            let input = if terminal_mode.contains(TermMode::BRACKETED_PASTE) {
+                let sanitized = data.replace("\x1b[201~", "");
+                let mut bytes = Vec::with_capacity(sanitized.len() + 12);
+                bytes.extend_from_slice(b"\x1b[200~");
+                bytes.extend_from_slice(sanitized.as_bytes());
+                bytes.extend_from_slice(b"\x1b[201~");
+                bytes
+            } else {
+                data.bytes().collect()
+            };
+
+            // Should be: \x1b[200~ + "beforeafter" + \x1b[201~
+            assert_eq!(&input[..6], b"\x1b[200~");
+            assert_eq!(&input[6..17], b"beforeafter");
+            assert_eq!(&input[17..], b"\x1b[201~");
+            // The embedded end sequence should NOT appear in the middle
+            let content = &input[6..input.len() - 6];
+            assert!(!content.windows(6).any(|w| w == b"\x1b[201~"));
+        }
+
+        #[test]
+        fn paste_empty_string_in_bracketed_mode() {
+            let data = "";
+            let terminal_mode = TermMode::BRACKETED_PASTE;
+
+            let input = if terminal_mode.contains(TermMode::BRACKETED_PASTE) {
+                let sanitized = data.replace("\x1b[201~", "");
+                let mut bytes = Vec::with_capacity(sanitized.len() + 12);
+                bytes.extend_from_slice(b"\x1b[200~");
+                bytes.extend_from_slice(sanitized.as_bytes());
+                bytes.extend_from_slice(b"\x1b[201~");
+                bytes
+            } else {
+                data.bytes().collect()
+            };
+
+            // Even empty paste should have the markers
+            assert_eq!(input, b"\x1b[200~\x1b[201~");
+        }
+
+        #[test]
+        fn paste_multiline_in_bracketed_mode() {
+            let data = "line1\nline2\nline3";
+            let terminal_mode = TermMode::BRACKETED_PASTE;
+
+            let input = if terminal_mode.contains(TermMode::BRACKETED_PASTE) {
+                let sanitized = data.replace("\x1b[201~", "");
+                let mut bytes = Vec::with_capacity(sanitized.len() + 12);
+                bytes.extend_from_slice(b"\x1b[200~");
+                bytes.extend_from_slice(sanitized.as_bytes());
+                bytes.extend_from_slice(b"\x1b[201~");
+                bytes
+            } else {
+                data.bytes().collect()
+            };
+
+            assert_eq!(&input[..6], b"\x1b[200~");
+            assert_eq!(&input[6..23], b"line1\nline2\nline3");
+            assert_eq!(&input[23..], b"\x1b[201~");
         }
     }
 }

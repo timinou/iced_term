@@ -22,6 +22,8 @@ pub struct BackendSettings {
     pub args: Vec<String>,
     pub env: HashMap<String, String>,
     pub working_directory: Option<PathBuf>,
+    /// Maximum number of scrollback lines (0 = disabled, default: 10000)
+    pub scrollback_lines: usize,
 }
 
 impl Default for BackendSettings {
@@ -31,6 +33,7 @@ impl Default for BackendSettings {
             args: vec![],
             env: HashMap::new(),
             working_directory: None,
+            scrollback_lines: 10_000,
         }
     }
 }
