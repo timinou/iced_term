@@ -27,6 +27,10 @@ const URL_REGEX: &str = r#"(ipfs:|ipns:|magnet:|mailto:|gemini://|gopher://|http
 #[derive(Debug, Clone)]
 pub enum Command {
     Write(Vec<u8>),
+    /// Feed bytes directly into the terminal ANSI parser, as if they arrived
+    /// from the PTY output. Used for remote terminals where data arrives via
+    /// WebSocket instead of a local process.
+    WriteToScreen(Vec<u8>),
     Scroll(i32),
     Resize(Option<Size<f32>>, Option<Size<f32>>),
     SelectStart(SelectionType, (f32, f32)),
@@ -137,6 +141,8 @@ pub struct Backend {
     notifier: Notifier,
     last_content: RenderableContent,
     pub(crate) url_regex: RegexSearch,
+    /// Parser for feeding remote/injected bytes directly into the terminal.
+    screen_parser: alacritty_terminal::vte::ansi::Processor,
 }
 
 impl Backend {
@@ -189,6 +195,7 @@ impl Backend {
             notifier,
             last_content: initial_content,
             url_regex: RegexSearch::new(URL_REGEX).expect("invalid url regexp"),
+            screen_parser: alacritty_terminal::vte::ansi::Processor::new(),
         })
     }
 
@@ -214,6 +221,13 @@ impl Backend {
             Command::Write(input) => {
                 let was_at_bottom = term.grid().display_offset() == 0;
                 self.write(input);
+                if was_at_bottom {
+                    term.scroll_display(Scroll::Bottom);
+                }
+            },
+            Command::WriteToScreen(data) => {
+                let was_at_bottom = term.grid().display_offset() == 0;
+                self.screen_parser.advance(&mut *term, &data);
                 if was_at_bottom {
                     term.scroll_display(Scroll::Bottom);
                 }
