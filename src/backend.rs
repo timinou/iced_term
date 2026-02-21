@@ -143,6 +143,8 @@ pub struct Backend {
     pub(crate) url_regex: RegexSearch,
     /// Parser for feeding remote/injected bytes directly into the terminal.
     screen_parser: alacritty_terminal::vte::ansi::Processor,
+    /// PID of the child shell process (for /proc/PID/cwd lookups).
+    child_pid: u32,
 }
 
 impl Backend {
@@ -164,6 +166,7 @@ impl Backend {
         };
         let terminal_size = TerminalSize::default();
         let pty = tty::new(&pty_config, terminal_size.into(), id)?;
+        let child_pid = pty.child().id();
 
         let event_proxy = EventProxy(pty_event_proxy_sender);
 
@@ -196,6 +199,7 @@ impl Backend {
             last_content: initial_content,
             url_regex: RegexSearch::new(URL_REGEX).expect("invalid url regexp"),
             screen_parser: alacritty_terminal::vte::ansi::Processor::new(),
+            child_pid,
         })
     }
 
@@ -542,6 +546,11 @@ impl Backend {
     /// Get the total number of lines in the scrollback history
     pub fn history_size(&self) -> usize {
         self.last_content.grid.history_size()
+    }
+
+    /// Get the PID of the child shell process.
+    pub fn child_pid(&self) -> u32 {
+        self.child_pid
     }
 
     /// Get the current terminal mode flags
